@@ -16,7 +16,7 @@ import {
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, InfoIcon, TicketIcon } from "lucide-react";
+import { AlertTriangleIcon, ExternalLinkIcon, GaugeIcon, InfoIcon, TicketIcon } from "lucide-react";
 import {
   createContext,
   Fragment,
@@ -686,6 +686,54 @@ function PoolBar({
   );
 }
 
+/** One limit: its name and headline percentage beside its bar. */
+function LimitCard({
+  label,
+  remaining,
+  pace,
+  note,
+  description,
+  children,
+}: {
+  readonly label: string | null;
+  readonly remaining: number;
+  readonly pace?: LimitPoolWindow["pace"];
+  readonly note?: ReactNode;
+  readonly description?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  return (
+    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        {label !== null ? (
+          <span className="text-sm font-medium text-foreground">{label}</span>
+        ) : null}
+        <span className="flex items-baseline gap-2">
+          <span className="text-3xl font-semibold text-foreground tabular-nums">
+            {usageLimitDisplayPercent(remaining, showUsed)}%
+          </span>
+          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+            <span>
+              {showUsed ? (
+                <T context="consumed usage percentage">used</T>
+              ) : (
+                <T context="remaining usage percentage">left</T>
+              )}
+            </span>
+            {pace ? <PaceIcon pace={pace} /> : null}
+          </span>
+        </span>
+        {note}
+      </div>
+      {children}
+      {description ? (
+        <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
+      ) : null}
+    </div>
+  );
+}
+
 function PoolWindowCard({
   pool,
   color,
@@ -699,31 +747,16 @@ function PoolWindowCard({
   readonly label?: string | null | undefined;
   readonly description?: string | undefined;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        {label !== null ? (
-          <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
-        ) : null}
-        <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
-            {usageLimitDisplayPercent(pool.remainingPercent, showUsed)}%
-          </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <span>
-              {showUsed ? (
-                <T context="consumed usage percentage">used</T>
-              ) : (
-                <T context="remaining usage percentage">left</T>
-              )}
-            </span>
-            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
-          </span>
-        </span>
-        {nextRefill && pool.columns.length > 1 ? (
+    <LimitCard
+      label={label === undefined ? pool.label : label}
+      remaining={pool.remainingPercent}
+      pace={pool.pace}
+      description={description}
+      note={
+        nextRefill && pool.columns.length > 1 ? (
           <span className="text-xs text-muted-foreground tabular-nums">
             <T context="usage limit refill">
               <span className="font-medium text-foreground">
@@ -732,13 +765,72 @@ function PoolWindowCard({
               in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
             </T>
           </span>
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       <PoolBar pool={pool} color={color} now={now} />
-      {description ? (
-        <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
+    </LimitCard>
+  );
+}
+
+function QuotaBar({ remaining }: { readonly remaining: number }) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const displayed = usageLimitDisplayPercent(remaining, showUsed);
+  return (
+    <div aria-hidden className="relative h-6 w-full min-w-0 overflow-hidden rounded-full bg-muted">
+      {displayed > 0 ? (
+        <div
+          className="absolute inset-y-0 left-0 rounded-full bg-foreground/60"
+          style={{ width: `${displayed}%` }}
+        />
       ) : null}
     </div>
+  );
+}
+
+/** An HTTP or Nexus source. It belongs to no provider, so its bars use the neutral foreground tone. */
+function QuotaSourceSection({
+  source,
+  now,
+}: {
+  readonly source: ReturnType<typeof collectHttpQuotaSources>[number];
+  readonly now: number;
+}) {
+  const m = useMessages();
+  const accounts = source.quotaAccounts ?? [];
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
+        <GaugeIcon className="size-4 text-foreground/80" aria-hidden />
+        {source.label}
+      </h2>
+      {accounts.map((account) => (
+        <Fragment key={account.id}>
+          {/* One account needs no name under the source's own. */}
+          {accounts.length > 1 ? (
+            <h3 className="text-xs font-medium text-muted-foreground">{account.label}</h3>
+          ) : null}
+          {account.windows.map((window) => {
+            const remaining = remainingPercent(window);
+            const reset = formatResetsIn(window, now, m);
+            return (
+              <LimitCard
+                key={window.id}
+                label={window.label}
+                remaining={remaining}
+                note={
+                  reset ? (
+                    <span className="text-xs text-muted-foreground tabular-nums">{reset}</span>
+                  ) : null
+                }
+              >
+                <QuotaBar remaining={remaining} />
+              </LimitCard>
+            );
+          })}
+        </Fragment>
+      ))}
+    </section>
   );
 }
 
@@ -855,8 +947,6 @@ export function UsageLimitsPooled({
   readonly presentations: LimitPresentations;
   readonly now: number;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const gt = useGT();
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
@@ -903,32 +993,7 @@ export function UsageLimitsPooled({
         }
       </Popover>
       {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
-          {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
-              {account.windows.map((window) => {
-                const remaining = remainingPercent(window);
-                const reset = formatResetsIn(window, now, m);
-                return (
-                  <div
-                    key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
-                  >
-                    <span>{window.label}</span>
-                    <span>
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
-                      {reset ? ` · ${reset}` : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </section>
+        <QuotaSourceSection key={source.key} source={source} now={now} />
       ))}
       {unplacedLinks.map((link) => (
         <section

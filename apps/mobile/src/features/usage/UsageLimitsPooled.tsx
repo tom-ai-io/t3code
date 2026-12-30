@@ -601,23 +601,43 @@ export function UsageLimitsSection({
         </Text>
       ) : null}
       {quotaSources.map((source) => (
-        <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
+        <View
+          key={source.key}
+          className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
+        >
           <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
           {source.quotaAccounts?.map((account) => (
-            <View key={account.id} className="gap-1">
-              <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
+            <View key={account.id} className="gap-4">
+              {(source.quotaAccounts?.length ?? 0) > 1 ? (
+                <Text className="text-sm text-foreground-muted">{account.label}</Text>
+              ) : null}
               {account.windows.map((window) => {
                 const remaining = remainingPercent(window);
+                const displayed = usageLimitDisplayPercent(remaining, showUsed);
                 const reset = resetLabels(window, now, m);
                 return (
-                  <View key={window.id} className="flex-row justify-between gap-3">
-                    <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
-                    <Text className="text-sm text-foreground-muted">
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
-                      {reset ? ` · ${reset.compact}` : ""}
-                    </Text>
+                  <View key={window.id} className="gap-1.5">
+                    <View className="flex-row items-center gap-2">
+                      <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
+                        {window.label}
+                      </Text>
+                      <Text className="text-base font-t3-medium tabular-nums text-foreground">
+                        {showUsed
+                          ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
+                          : gt`${{ remaining }}% left`}
+                      </Text>
+                    </View>
+                    <View className="h-2.5 overflow-hidden rounded-full bg-subtle">
+                      <View
+                        className="h-full rounded-full bg-foreground opacity-60"
+                        style={{ width: `${displayed}%` }}
+                      />
+                    </View>
+                    {reset ? (
+                      <Text className="text-sm tabular-nums text-foreground-muted">
+                        {reset.full}
+                      </Text>
+                    ) : null}
                   </View>
                 );
               })}
